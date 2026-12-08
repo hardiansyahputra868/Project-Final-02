@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookEase React 18 — Sistem Perpustakaan Mini & Sirkulasi Buku (Kelompok 3)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <!-- React 18 & Babel Standalone via CDN (Siap langsung di GitHub Pages tanpa npm build) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.28s ease-out forwards;
+    }
+    .glass-card {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.6); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-500 selection:text-white transition-colors duration-200">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // ==================== KONSTANTA & DATA DARI admin.txt & buku.txt ====================
+    const BATAS_PINJAM_HARI = 7;
+    const DENDA_PER_HARI = 1000;
+    const MAKS_PERCOBAAN = 3;
+
+    // Sinkron dengan Project Final/admin.txt
+    const AKUN_ADMIN = [
+      { username: "admin", password: "1234", role: "Super Admin" },
+      { username: "petugas", password: "2025", role: "Petugas Sirkulasi" },
+      { username: "putra", password: "1236", role: "Ketua Kelompok 3" },
+      { username: "chen", password: "1111", role: "Admin Database" },
+      { username: "arel", password: "0019", role: "Admin Katalog" }
+    ];
+
+    // Sinkron dengan Project Final/buku.txt
+    const SEED_BUKU = [
+      { kode: "BK01", judul: "Algoritma_Pemrograman", kategori: "Pemrograman", stok: 5, addr: "0x7ffe01a4c010" },
+      { kode: "BK02", judul: "Struktur_Data_CPP", kategori: "Pemrograman", stok: 3, addr: "0x7ffe01a4c058" },
+      { kode: "BK03", judul: "Laskar_Pelangi", kategori: "Novel", stok: 4, addr: "0x7ffe01a4c0a0" },
+      { kode: "BK04", judul: "Basis_Data_Modern", kategori: "Teknologi", stok: 0, addr: "0x7ffe01a4c0e8" },
+      { kode: "BK05", judul: "Kalkulus_Dasar", kategori: "Sains", stok: 2, addr: "0x7ffe01a4c130" },
+      { kode: "BK06", judul: "Clean_Code", kategori: "Pemrograman", stok: 6, addr: "0x7ffe01a4c178" }
+    ];
+
+    const ANGGOTA_KELOMPOK = [
+      { nim: "26051204004", nama: "Hardiansyah Putra", modul: "Autentikasi, Menu & String Helper" },
+      { nim: "26051204061", nama: "Chen Masyhud Alhaq", modul: "Operasi File <fstream> (admin.txt & buku.txt)" },
+      { nim: "26051204048", nama: "Icha", modul: "Katalog Buku, Bubble Sort & Tambah Koleksi" },
+      { nim: "26051204030", nama: "Arel", modul: "Pencarian Buku Berbasis Pointer (Buku*)" },
+      { nim: "25051204999", nama: "Jovan", modul: "Sirkulasi Pinjam/Kembali, Denda & Rekursi" }
+    ];
+
+    // ==================== ALGORITMA INTI C++ DALAM JAVASCRIPT ====================
+    // 1. Bubble Sort (urutkanKodeBuku)
+    function urutkanKodeBuku(daftar) {
+      const arr = [...daftar];
+      let jumlahSwap = 0;
+      for (let i = 0; i < arr.length - 1; i++) {
+        for (let j = 0; j < arr.length - i - 1; j++) {
+          if (arr[j].kode > arr[j + 1].kode) {
+            const temp = arr[j];
+            arr[j] = arr[j + 1];
+            arr[j + 1] = temp;
+            jumlahSwap++;
+          }
+        }
+      }
+      return { sorted: arr, jumlahSwap };
+    }
+
+    // 2. Rekursi Total Stok (hitungTotalStokRekursif)
+    function hitungTotalStokRekursif(daftar, index = 0) {
+      if (index >= daftar.length) return 0;
+      return daftar[index].stok + hitungTotalStokRekursif(daftar, index + 1);
+    }
+
+    // ==================== KOMPONEN IKON SVG INLINE ====================
+    const Icon = ({ name, className = "w-5 h-5" }) => {
+      const paths = {
+        book: <><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></>,
+        plus: <><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></>,
+        arrowUpRight: <><path d="M7 7h10v10"/><path d="M7 17 17 7"/></>,
+        rotateCcw: <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></>,
+        cpu: <><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></>,
+        search: <><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></>,
+        shield: <><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></>,
+        download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></>,
+        upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></>,
+        sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></>,
+        moon: <><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></>,
+        logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></>,
+        users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>,
+        layers: <><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></>,
+        alert: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></>,
+        menu: <><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></>,
+        x: <><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>
+      };
+      return (
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+          {paths[name]}
+        </svg>
+      );
+    };
+
+    // ==================== 1. HALAMAN LOGIN ADMIN ====================
+    function LoginScreen({ onLoginSuccess, darkMode, toggleDarkMode }) {
+      const [username, setUsername] = useState("");
+      const [password, setPassword] = useState("");
+      const [percobaan, setPercobaan] = useState(0);
+      const [pesanError, setPesanError] = useState("");
+
+      const sisaPercobaan = MAKS_PERCOBAAN - percobaan;
+      const terkunci = sisaPercobaan <= 0;
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (terkunci) return;
+
+        const valid = AKUN_ADMIN.find(
+          (a) => a.username === username.trim() && a.password === password.trim()
+        );
+
+        if (valid) {
+          onLoginSuccess(valid);
+          return;
+        }
+
+        const gagalBaru = percobaan + 1;
+        const sisaBaru = MAKS_PERCOBAAN - gagalBaru;
+        setPercobaan(gagalBaru);
+
+        if (sisaBaru > 0) {
+          setPesanError(`Username atau password salah! Sisa percobaan login: ${sisaBaru}x.`);
+        } else {
+          setPesanError("Akses diblokir karena 3x gagal login (loginAdmin). Muat ulang halaman untuk mereset sesi.");
+        }
+      };
+
+      const isiOtomatis = (akun) => {
+        if (terkunci) return;
+        setUsername(akun.username);
+        setPassword(akun.password);
+        setPesanError("");
+      };
+
+      return (
+        <div className="min-h-screen relative flex items-center justify-center p-4 overflow-hidden bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900">
+          {/* Dekorasi Cahaya Latar */}
+          <div className="absolute -top-24 -left-24 w-96 h-96 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none"></div>
+          <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-teal-400/20 rounded-full blur-3xl pointer-events-none"></div>
+
+          <button
+            onClick={toggleDarkMode}
+            title="Ganti Tema Terang/Gelap"
+            className="absolute top-5 right-5 z-20 p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition"
+          >
+            <Icon name={darkMode ? "sun" : "moon"} className="w-5 h-5" />
+          </button>
+
+          <div className="relative z-10 w-full max-w-md glass-card bg-white/95 dark:bg-slate-900/90 border border-white/20 dark:border-slate-800 rounded-3xl shadow-2xl p-8 animate-fade-up">
+            <div className="flex items-center justify-between mb-6">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                <Icon name="cpu" className="w-3.5 h-3.5" />
+                Kelompok 3 • React 18 + C++
+              </span>
+              <span className="font-mono text-xs text-slate-400">v3.0</span>
+            </div>
+
+            <div className="mb-6">
+              <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Book<span className="text-emerald-600 dark:text-emerald-400">Ease</span>
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Sistem Perpustakaan Mini &amp; Sirkulasi Buku
+              </p>
+            </div>
+
+            {/* Pilihan Akun Cepat dari admin.txt */}
+            <div className="mb-5 p-3.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Icon name="shield" className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  Klik Akun Cepat (<code className="font-mono text-emerald-600 dark:text-emerald-400">admin.txt</code>)
+                </span>
+                <span className="text-[11px] text-slate-400">5 akun terdaftar</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {AKUN_ADMIN.map((akun) => (
+                  <button
+                    key={akun.username}
+                    type="button"
+                    onClick={() => isiOtomatis(akun)}
+                    disabled={terkunci}
+                    className="px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition disabled:opacity-40"
+                  >
+                    {akun.username}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                  Username Petugas
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: admin / putra / chen"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  disabled={terkunci}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  placeholder="Masukkan password..."
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={terkunci}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition disabled:opacity-50"
+                />
+              </div>
+
+              {pesanError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+                  <Icon name="alert" className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{pesanError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={terkunci}
+                className="w-full py-3 px-4 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-lg shadow-emerald-600/25 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {terkunci ? "Akses Terkunci (3x Gagal)" : "Masuk ke Sistem Perpustakaan"}
+              </button>
+            </form>
+
+            {/* Indikator Batas 3x Percobaan */}
+            <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Batas percobaan login C++:</span>
+              <div className="flex items-center gap-2">
+                <div className="flex gap-1">
+                  {[0, 1, 2].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        idx < sisaPercobaan ? "bg-emerald-500" : "bg-rose-500"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <strong className="text-slate-700 dark:text-slate-200">{sisaPercobaan}x tersisa</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==================== 2. KARTU KPI & DETAIL REKURSI ====================
+    function StatsSection({ katalog }) {
+      const [lihatRekursi, setLihatRekursi] = useState(false);
+      const totalJudul = katalog.length;
+      const totalEksemplar = hitungTotalStokRekursif(katalog, 0);
+      const judulHabis = katalog.filter((b) => b.stok === 0).length;
+
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Judul Buku</span>
+                <span className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                  <Icon name="book" className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-slate-900 dark:text-white">{totalJudul}</span>
+                <span className="text-xs text-slate-500">judul di katalog</span>
+              </div>
+            </div>
+
+            <div
+              onClick={() => setLihatRekursi(!lihatRekursi)}
+              className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600 shadow-sm cursor-pointer transition group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Eksemplar (Rekursi)</span>
+                <span className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+                  <Icon name="layers" className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">{totalEksemplar}</span>
+                  <span className="text-xs text-slate-500">eksemplar</span>
+                </div>
+                <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 group-hover:underline">
+                  {lihatRekursi ? "Tutup trace" : "Lihat trace →"}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Judul Stok Habis</span>
+                <span className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
+                  <Icon name="alert" className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-rose-600 dark:text-rose-400">{judulHabis}</span>
+                <span className="text-xs text-slate-500">perlu pengembalian</span>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Tarif Denda Telat</span>
+                <span className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+                  <Icon name="rotateCcw" className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-amber-600 dark:text-amber-400">Rp 1.000</span>
+                <span className="text-xs text-slate-500">/ hari (&gt; 7 hari)</span>
+              </div>
+            </div>
+          </div>
+
+          {lihatRekursi && (
+            <div className="p-4 rounded-2xl bg-emerald-950 text-emerald-100 border border-emerald-800 font-mono text-xs animate-fade-up">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-bold text-emerald-300">Call Stack: hitungTotalStokRekursif(katalog, 0, {katalog.length})</span>
+                <span className="px-2 py-0.5 rounded bg-emerald-900 text-emerald-300">Base Case: index &gt;= {katalog.length} → return 0</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 leading-relaxed">
+                {katalog.map((b, i) => (
+                  <React.Fragment key={b.kode}>
+                    <span className="px-2 py-1 rounded bg-emerald-900/90 border border-emerald-700">
+                      [{i}] {b.kode}: <strong>{b.stok}</strong>
+                    </span>
+                    <span className="text-emerald-400">+</span>
+                  </React.Fragment>
+                ))}
+                <span className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300">0 (base)</span>
+                <span className="text-emerald-400">=</span>
+                <span className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold">{totalEksemplar} eksemplar</span>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==================== 3. TAB KATALOG, FILTER & RIWAYAT ====================
+    function KatalogTab({ katalog, riwayat, onQuickPinjam, onQuickInspect }) {
+      const [query, setQuery] = useState("");
+      const [filterStatus, setFilterStatus] = useState("ALL");
+
+      const filtered = useMemo(() => {
+        return katalog.filter((b) => {
+          const matchText =
+            b.kode.toLowerCase().includes(query.toLowerCase()) ||
+            b.judul.toLowerCase().includes(query.toLowerCase()) ||
+            b.kategori.toLowerCase().includes(query.toLowerCase());
+          const matchStatus =
+            filterStatus === "ALL" ||
+            (filterStatus === "AVAILABLE" && b.stok > 0) ||
+            (filterStatus === "EMPTY" && b.stok === 0);
+          return matchText && matchStatus;
+        });
+      }, [katalog, query, filterStatus]);
+
+      return (
+        <div className="space-y-6 animate-fade-up">
+          {/* Kartu Tabel Katalog */}
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Katalog Koleksi Buku (Terurut Bubble Sort A–Z)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Menampilkan {filtered.length} dari {katalog.length} judul buku dalam <code className="font-mono text-emerald-600 dark:text-emerald-400">buku.txt</code>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Icon name="search" className="w-4 h-4" />
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Cari kode / judul..."
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="pl-9 pr-3 py-1.5 rounded-xl text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+                  {[
+                    { id: "ALL", label: "Semua" },
+                    { id: "AVAILABLE", label: "Tersedia" },
+                    { id: "EMPTY", label: "Habis" }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setFilterStatus(tab.id)}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                        filterStatus === tab.id
+                          ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                          : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                    <th className="py-3.5 px-5">Kode</th>
+                    <th className="py-3.5 px-5">Judul Buku</th>
+                    <th className="py-3.5 px-5">Kategori</th>
+                    <th className="py-3.5 px-5">Stok</th>
+                    <th className="py-3.5 px-5">Status</th>
+                    <th className="py-3.5 px-5 text-right">Aksi Cepat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="py-10 text-center text-slate-400 text-sm">
+                        Tidak ada buku yang cocok dengan filter pencarian.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((b) => (
+                      <tr key={b.kode} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition">
+                        <td className="py-3.5 px-5">
+                          <span className="font-mono font-bold text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">
+                            {b.kode}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 font-semibold text-slate-900 dark:text-white">
+                          {b.judul}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                            {b.kategori}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-800 dark:text-slate-200 w-5">{b.stok}</span>
+                            <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${b.stok > 2 ? "bg-emerald-500" : b.stok > 0 ? "bg-amber-500" : "bg-rose-500"}`}
+                                style={{ width: `${Math.min(100, (b.stok / 8) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5">
+                          {b.stok > 0 ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                              TERSEDIA
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                              HABIS
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button
+                            onClick={() => onQuickInspect(b.kode)}
+                            title="Lihat Alamat Memori Pointer"
+                            className="px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+                          >
+                            &amp;{b.kode}
+                          </button>
+                          <button
+                            onClick={() => onQuickPinjam(b.kode)}
+                            disabled={b.stok === 0}
+                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Pinjam
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Log Sirkulasi Terbaru */}
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                Log Sirkulasi Sesi Ini
+                <code className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                  riwayat_pinjam.txt
+                </code>
+              </h3>
+              <span className="text-xs text-slate-400">{riwayat.length} aktivitas</span>
+            </div>
+
+            {riwayat.length === 0 ? (
+              <div className="py-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400">
+                Belum ada transaksi peminjaman atau pengembalian pada sesi ini.
+              </div>
+            ) : (
+              <ul className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {riwayat.map((item, idx) => (
+                  <li
+                    key={idx}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded font-bold ${
+                          item.jenis === "PINJAM"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                        }`}
+                      >
+                        {item.jenis}
+                      </span>
+                      <span className="text-slate-700 dark:text-slate-200">{item.detail}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">{item.waktu}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ==================== 4. TAB TAMBAH BUKU ====================
+    function TambahBukuTab({ onTambahBuku }) {
+      const [kode, setKode] = useState("");
+      const [kategori, setKategori] = useState("Pemrograman");
+      const [judul, setJudul] = useState("");
+      const [stok, setStok] = useState(3);
+
+      const previewJudul = judul.trim().replace(/\s+/g, "_") || "Judul_Buku_Baru";
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        const ok = onTambahBuku({
+          kode: kode.trim().toUpperCase(),
+          judul: judul.trim().replace(/\s+/g, "_"),
+          kategori: kategori.trim().split(" ")[0],
+          stok: Math.max(0, parseInt(stok, 10) || 0)
+        });
+        if (ok) {
+          setKode("");
+          setJudul("");
+          setStok(3);
+        }
+      };
+
+      return (
+        <div className="max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6 animate-fade-up">
+          <div className="mb-5">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tambah Buku Baru ke Katalog</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Spasi pada judul otomatis diubah menjadi <code className="font-mono text-emerald-600 dark:text-emerald-400">_</code> (<code className="font-mono">spasiKeUnderscore</code>) agar kompatibel dengan pembacaan <code className="font-mono">ifstream</code> C++.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Kode Buku
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: BK07"
+                  value={kode}
+                  onChange={(e) => setKode(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl font-mono text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Kategori (1 Kata)
+                </label>
+                <select
+                  value={kategori}
+                  onChange={(e) => setKategori(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="Pemrograman">Pemrograman</option>
+                  <option value="Teknologi">Teknologi</option>
+                  <option value="Sains">Sains</option>
+                  <option value="Novel">Novel</option>
+                  <option value="Sejarah">Sejarah</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Judul Buku
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: Pemrograman Web React"
+                  value={judul}
+                  onChange={(e) => setJudul(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Stok Awal
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={stok}
+                  onChange={(e) => setStok(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl font-mono text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-600 dark:text-slate-300">
+              Preview baris <span className="text-emerald-600 dark:text-emerald-400 font-bold">buku.txt</span>:{" "}
+              <strong>{kode.trim().toUpperCase() || "BK07"}</strong> {previewJudul} {kategori} {Math.max(0, parseInt(stok, 10) || 0)}
+            </div>
+
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 transition"
+            >
+              Simpan &amp; Urutkan Katalog
+            </button>
+          </form>
+        </div>
+      );
+    }
+
+    // ==================== 5. TAB PINJAM BUKU ====================
+    function PinjamBukuTab({ katalog, preselectedKode, onPinjamBuku }) {
+      const [nama, setNama] = useState("");
+      const [kode, setKode] = useState(preselectedKode || katalog[0]?.kode || "");
+
+      useEffect(() => {
+        if (preselectedKode) setKode(preselectedKode);
+      }, [preselectedKode]);
+
+      const bukuTerpilih = katalog.find((b) => b.kode === kode);
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        const ok = onPinjamBuku(nama.trim(), kode);
+        if (ok) setNama("");
+      };
+
+      return (
+        <div className="max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6 animate-fade-up">
+          <div className="mb-5">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              Transaksi Peminjaman Buku (<code className="font-mono text-emerald-600 dark:text-emerald-400">ptr-&gt;stok--</code>)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Memodifikasi nilai stok secara langsung pada alamat memori objek <code className="font-mono">Buku*</code>.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Nama Lengkap Peminjam
+              </label>
+              <input
+                type="text"
+                placeholder="Masukkan nama mahasiswa / peminjam..."
+                value={nama}
+                onChange={(e) => setNama(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Pilih Buku dari Katalog
+              </label>
+              <select
+                value={kode}
+                onChange={(e) => setKode(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                {katalog.map((b) => (
+                  <option key={b.kode} value={b.kode}>
+                    [{b.kode}] {b.judul} — Stok: {b.stok} {b.stok === 0 ? "(HABIS)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {bukuTerpilih && (
+              <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <span>Pointer Target: <strong className="text-indigo-600 dark:text-indigo-400">{bukuTerpilih.addr}</strong></span>
+                <span>
+                  Stok: <strong>{bukuTerpilih.stok}</strong> →{" "}
+                  <strong className={bukuTerpilih.stok > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500"}>
+                    {bukuTerpilih.stok > 0 ? bukuTerpilih.stok - 1 : "TIDAK TERSEDIA"}
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!bukuTerpilih || bukuTerpilih.stok <= 0}
+              className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 transition disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Proses Peminjaman (Batas 7 Hari)
+            </button>
+          </form>
+        </div>
+      );
+    }
+
+    // ==================== 6. TAB KEMBALIKAN & DENDA ====================
+    function KembaliBukuTab({ katalog, onKembaliBuku }) {
+      const [nama, setNama] = useState("");
+      const [kode, setKode] = useState(katalog[0]?.kode || "");
+      const [lama, setLama] = useState(7);
+
+      const hariInt = Math.max(1, parseInt(lama, 10) || 1);
+      const telat = hariInt > BATAS_PINJAM_HARI ? hariInt - BATAS_PINJAM_HARI : 0;
+      const denda = telat * DENDA_PER_HARI;
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        onKembaliBuku(nama.trim(), kode, hariInt);
+        setNama("");
+        setLama(7);
+      };
+
+      return (
+        <div className="max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6 animate-fade-up">
+          <div className="mb-5">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              Pengembalian Buku &amp; Kalkulator Denda (<code className="font-mono text-emerald-600 dark:text-emerald-400">ptr-&gt;stok++</code>)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Otomatis menghitung keterlambatan di atas 7 hari dengan tarif Rp 1.000/hari.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Nama Pengembali
+              </label>
+              <input
+                type="text"
+                placeholder="Masukkan nama pengembali..."
+                value={nama}
+                onChange={(e) => setNama(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Buku yang Dikembalikan
+                </label>
+                <select
+                  value={kode}
+                  onChange={(e) => setKode(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {katalog.map((b) => (
+                    <option key={b.kode} value={b.kode}>
+                      [{b.kode}] {b.judul} (Stok saat ini: {b.stok})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Lama Pinjam (Hari)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={lama}
+                  onChange={(e) => setLama(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 rounded-xl font-mono text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between ${
+                telat > 0
+                  ? "bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                  : "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+              }`}
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider opacity-80">
+                  {telat > 0 ? `Terlambat ${telat} Hari` : "Pengembalian Tepat Waktu"}
+                </div>
+                <div className="text-xs mt-0.5 opacity-75">
+                  {telat > 0 ? `${telat} hari × Rp 1.000` : "Durasi ≤ 7 hari (Bebas denda)"}
+                </div>
+              </div>
+              <div className="text-2xl font-extrabold font-mono">
+                Rp {denda.toLocaleString("id-ID")}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 transition"
+            >
+              Konfirmasi Pengembalian
+            </button>
+          </form>
+        </div>
+      );
+    }
+
+    // ==================== 7. TAB INSPEKSI POINTER & HEAP MAP ====================
+    function PointerTab({ katalog, inspectedKode }) {
+      const [kodeCari, setKodeCari] = useState(inspectedKode || "BK01");
+      const [hasil, setHasil] = useState(() => katalog.find((b) => b.kode === (inspectedKode || "BK01")) || null);
+      const [queryLabel, setQueryLabel] = useState(inspectedKode || "BK01");
+
+      useEffect(() => {
+        if (inspectedKode) {
+          setKodeCari(inspectedKode);
+          setQueryLabel(inspectedKode);
+          setHasil(katalog.find((b) => b.kode === inspectedKode) || null);
+        }
+      }, [inspectedKode, katalog]);
+
+      const jalankanCari = (targetKode) => {
+        const clean = targetKode.trim().toUpperCase();
+        setKodeCari(clean);
+        setQueryLabel(clean);
+        setHasil(katalog.find((b) => b.kode === clean) || null);
+      };
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        jalankanCari(kodeCari);
+      };
+
+      return (
+        <div className="space-y-6 animate-fade-up">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
+            <div className="mb-4">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Pencarian Pointer Memori (<code className="font-mono text-indigo-600 dark:text-indigo-400">Buku* cariBuku()</code>)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Klik salah satu blok memori di bawah atau ketik kode buku (coba ketik <code className="font-mono">BK99</code> untuk menguji kondisi <code className="font-mono text-rose-500">nullptr</code>).
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5 max-w-lg mb-6">
+              <input
+                type="text"
+                placeholder="Masukkan kode buku (misal BK01)..."
+                value={kodeCari}
+                onChange={(e) => setKodeCari(e.target.value)}
+                required
+                className="flex-1 px-4 py-2.5 rounded-xl font-mono text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-600/20 transition"
+              >
+                Dereference Pointer
+              </button>
+            </form>
+
+            {/* Hasil Pointer */}
+            {!hasil ? (
+              <div className="p-5 rounded-2xl bg-rose-950 text-rose-200 border border-rose-800 font-mono text-xs">
+                <div className="font-bold text-rose-400 text-sm mb-1">Buku* ptr = nullptr;</div>
+                <p>Alamat memori tidak ditemukan untuk kode <strong>'{queryLabel}'</strong> dalam array <code className="text-white">katalog[]</code>.</p>
+              </div>
+            ) : (
+              <div className="p-5 rounded-2xl bg-slate-950 text-slate-100 border border-indigo-500/50 shadow-lg font-mono text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-800">
+                  <span className="text-indigo-400 font-bold">
+                    Buku* ptr = &amp;katalog[{katalog.findIndex((x) => x.kode === hasil.kode)}];
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    Address: {hasil.addr}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="text-slate-400 text-[11px]">ptr-&gt;kode</div>
+                    <div className="text-base font-bold text-white mt-0.5">"{hasil.kode}"</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="text-slate-400 text-[11px]">ptr-&gt;judul</div>
+                    <div className="text-sm font-bold text-emerald-400 mt-0.5 truncate">"{hasil.judul}"</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="text-slate-400 text-[11px]">ptr-&gt;kategori</div>
+                    <div className="text-sm font-bold text-amber-300 mt-0.5">"{hasil.kategori}"</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="text-slate-400 text-[11px]">ptr-&gt;stok</div>
+                    <div className="text-base font-bold text-indigo-300 mt-0.5">{hasil.stok}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Peta Alokasi Array Struct di Memori */}
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
+              Visualisasi Alokasi Array Struct (<code className="font-mono text-indigo-600 dark:text-indigo-400">Buku katalog[100]</code>)
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {katalog.map((b, idx) => {
+                const aktif = hasil && hasil.kode === b.kode;
+                return (
+                  <button
+                    key={b.kode}
+                    type="button"
+                    onClick={() => jalankanCari(b.kode)}
+                    className={`p-3.5 rounded-xl border text-left font-mono transition ${
+                      aktif
+                        ? "bg-indigo-50 dark:bg-indigo-950/70 border-indigo-500 ring-2 ring-indigo-500/30"
+                        : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>katalog[{idx}]</span>
+                      <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{b.addr}</span>
+                    </div>
+                    <div className="mt-1.5 font-bold text-xs text-slate-900 dark:text-white truncate">
+                      {b.kode} • {b.judul}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      stok: <strong className="text-emerald-600 dark:text-emerald-400">{b.stok}</strong>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==================== 8. KOMPONEN UTAMA APP ====================
+    function App() {
+      const [darkMode, setDarkMode] = useState(() => localStorage.getItem("bookease_theme") === "dark");
+      const [activeUser, setActiveUser] = useState(null);
+      const [activeTab, setActiveTab] = useState("katalog");
+      const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [preselectedKode, setPreselectedKode] = useState("");
+      const [inspectedKode, setInspectedKode] = useState("BK01");
+      const fileInputRef = useRef(null);
+
+      const [katalog, setKatalog] = useState(() => {
+        const saved = localStorage.getItem("bookease_v3_katalog");
+        const base = saved ? JSON.parse(saved) : SEED_BUKU;
+        return urutkanKodeBuku(base).sorted;
+      });
+
+      const [riwayat, setRiwayat] = useState(() => {
+        const saved = localStorage.getItem("bookease_v3_riwayat");
+        return saved ? JSON.parse(saved) : [];
+      });
+
+      useEffect(() => {
+        const root = document.documentElement;
+        if (darkMode) {
+          root.classList.add("dark");
+          localStorage.setItem("bookease_theme", "dark");
+        } else {
+          root.classList.remove("dark");
+          localStorage.setItem("bookease_theme", "light");
+        }
+      }, [darkMode]);
+
+      useEffect(() => {
+        localStorage.setItem("bookease_v3_katalog", JSON.stringify(katalog));
+      }, [katalog]);
+
+      useEffect(() => {
+        localStorage.setItem("bookease_v3_riwayat", JSON.stringify(riwayat));
+      }, [riwayat]);
+
+      const showToast = (msg, type = "success") => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 4000);
+      };
+
+      const waktuSekarang = () =>
+        new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+      // Ekspor ke format persis buku.txt C++
+      const handleExportBukuTxt = () => {
+        const baris = [
+          katalog.length,
+          ...katalog.map((b) => `${b.kode} ${b.judul} ${b.kategori} ${b.stok}`)
+        ];
+        const blob = new Blob([baris.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "buku.txt";
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("File 'buku.txt' berhasil diunduh (siap dipakai di bookase.cpp)!");
+      };
+
+      // Impor file buku.txt dari komputer
+      const handleImportBukuTxt = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const lines = String(ev.target?.result || "")
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (lines.length < 2) {
+            showToast("Format file buku.txt tidak valid.", "error");
+            return;
+          }
+          const n = parseInt(lines[0], 10);
+          const parsed = [];
+          for (let i = 1; i <= n && i < lines.length; i++) {
+            const parts = lines[i].split(/\s+/);
+            if (parts.length >= 4) {
+              parsed.push({
+                kode: parts[0].toUpperCase(),
+                judul: parts[1],
+                kategori: parts[2],
+                stok: Math.max(0, parseInt(parts[3], 10) || 0),
+                addr: "0x7ffe01a4c" + (16 + parsed.length * 72).toString(16)
+              });
+            }
+          }
+          if (parsed.length > 0) {
+            setKatalog(urutkanKodeBuku(parsed).sorted);
+            showToast(`Berhasil memuat ${parsed.length} judul buku dari '${file.name}'!`);
+          } else {
+            showToast("Gagal membaca baris data dari file.", "error");
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      };
+
+      const handleTambahBuku = (bukuBaru) => {
+        if (katalog.some((b) => b.kode === bukuBaru.kode)) {
+          showToast(`Kode buku '${bukuBaru.kode}' sudah terdaftar!`, "error");
+          return false;
+        }
+        const addr = "0x7ffe01a4c" + (16 + katalog.length * 72).toString(16);
+        const { sorted } = urutkanKodeBuku([...katalog, { ...bukuBaru, addr }]);
+        setKatalog(sorted);
+        showToast(`Buku '${bukuBaru.judul}' (${bukuBaru.kode}) berhasil ditambahkan & diurutkan!`);
+        return true;
+      };
+
+      const handlePinjamBuku = (namaPeminjam, kode) => {
+        const target = katalog.find((b) => b.kode === kode);
+        if (!target || target.stok <= 0) {
+          showToast(`Stok buku '${target ? target.judul : kode}' sedang HABIS!`, "error");
+          return false;
+        }
+        const sisa = target.stok - 1;
+        setKatalog((prev) => prev.map((b) => (b.kode === kode ? { ...b, stok: sisa } : b)));
+        setRiwayat((prev) => [
+          {
+            jenis: "PINJAM",
+            detail: `Peminjam: ${namaPeminjam} | [${target.kode}] ${target.judul} | Sisa Stok: ${sisa}`,
+            waktu: waktuSekarang()
+          },
+          ...prev
+        ]);
+        showToast(`'${target.judul}' dipinjam oleh ${namaPeminjam}. Sisa stok: ${sisa}.`);
+        return true;
+      };
+
+      const handleKembaliBuku = (namaPengembali, kode, lama) => {
+        const target = katalog.find((b) => b.kode === kode);
+        if (!target) return;
+        const telat = lama > BATAS_PINJAM_HARI ? lama - BATAS_PINJAM_HARI : 0;
+        const denda = telat * DENDA_PER_HARI;
+        const stokBaru = target.stok + 1;
+
+        setKatalog((prev) => prev.map((b) => (b.kode === kode ? { ...b, stok: stokBaru } : b)));
+        setRiwayat((prev) => [
+          {
+            jenis: "KEMBALI",
+            detail: `Pengembali: ${namaPengembali} | [${target.kode}] ${target.judul} | Lama: ${lama} hari | Denda: Rp ${denda.toLocaleString("id-ID")}`,
+            waktu: waktuSekarang()
+          },
+          ...prev
+        ]);
+        showToast(`'${target.judul}' dikembalikan! Denda: Rp ${denda.toLocaleString("id-ID")}.`);
+      };
+
+      const handleReset = () => {
+        setKatalog(urutkanKodeBuku(SEED_BUKU).sorted);
+        setRiwayat([]);
+        showToast("Data direset ke 6 seed data awal (BK01 – BK06).");
+      };
+
+      if (!activeUser) {
+        return (
+          <LoginScreen
+            darkMode={darkMode}
+            toggleDarkMode={() => setDarkMode(!darkMode)}
+            onLoginSuccess={(user) => {
+              setActiveUser(user);
+              showToast(`Login berhasil! Selamat datang, ${user.username} (${user.role}).`);
+            }}
+          />
+        );
+      }
+
+      const menuItems = [
+        { id: "katalog", num: "1", icon: "book", label: "Katalog & Sirkulasi", desc: "Daftar buku terurut Bubble Sort (A–Z) & log transaksi" },
+        { id: "tambah", num: "2", icon: "plus", label: "Tambah Buku Baru", desc: "Menambahkan koleksi baru & sinkronisasi format buku.txt" },
+        { id: "pinjam", num: "3", icon: "arrowUpRight", label: "Pinjam Buku", desc: "Pengurangan stok langsung melalui pointer (ptr->stok--)" },
+        { id: "kembali", num: "4", icon: "rotateCcw", label: "Kembalikan & Denda", desc: "Penambahan stok (ptr->stok++) & kalkulator denda otomatis" },
+        { id: "pointer", num: "5", icon: "cpu", label: "Inspeksi Pointer", desc: "Visualisasi alamat memori struct Buku* cariBuku()" },
+        { id: "tim", num: "i", icon: "users", label: "Tim Kelompok 3", desc: "Pembagian modul C++ & Web GUI Kelompok 3" }
+      ];
+
+      const currentMenu = menuItems.find((m) => m.id === activeTab) || menuItems[0];
+
+      return (
+        <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
+          {/* Overlay Mobile Sidebar */}
+          {mobileMenuOpen && (
+            <div
+              onClick={() => setMobileMenuOpen(false)}
+              className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-xs lg:hidden"
+            />
+          )}
+
+          {/* Sidebar */}
+          <aside
+            className={`fixed lg:static inset-y-0 left-0 z-40 w-72 bg-slate-900 text-slate-200 flex flex-col border-r border-slate-800 transition-transform duration-200 ${
+              mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+            }`}
+          >
+            <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-2xl font-extrabold tracking-tight text-white">
+                  Book<span className="text-emerald-400">Ease</span>
+                </div>
+                <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                  React 18 GUI • C++17 Core
+                </div>
+              </div>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
+              >
+                <Icon name="x" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto">
+              {menuItems.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                      active
+                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                        : "text-slate-400 hover:bg-slate-800/80 hover:text-white border border-transparent"
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center ${
+                        active ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {item.num}
+                    </span>
+                    <Icon name={item.icon} className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="p-4 border-t border-slate-800 space-y-2.5">
+              <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700/70">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  <span>{activeUser.username}</span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 pl-4">{activeUser.role}</div>
+              </div>
+
+              <button
+                onClick={handleReset}
+                className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition"
+              >
+                Reset 6 Seed Data
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveUser(null);
+                  setActiveTab("katalog");
+                }}
+                className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 flex items-center justify-center gap-1.5 transition"
+              >
+                <Icon name="logout" className="w-3.5 h-3.5" />
+                0. Simpan &amp; Keluar
+              </button>
+            </div>
+          </aside>
+
+          {/* Konten Utama */}
+          <div className="flex-1 flex flex-col min-w-0">
+            {/* Top Header */}
+            <header className="sticky top-0 z-20 bg-white/80 dark:bg-slate-900/80 glass-card border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-8 py-4">
+              <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setMobileMenuOpen(true)}
+                    className="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    <Icon name="menu" className="w-5 h-5" />
+                  </button>
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                      {currentMenu.label}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+                      {currentMenu.desc}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Tombol Sinkronisasi buku.txt & Dark Mode */}
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".txt"
+                    onChange={handleImportBukuTxt}
+                    className="hidden"
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Muat file buku.txt dari program C++"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition"
+                  >
+                    <Icon name="upload" className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Impor buku.txt</span>
+                  </button>
+
+                  <button
+                    onClick={handleExportBukuTxt}
+                    title="Unduh buku.txt untuk program C++"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition"
+                  >
+                    <Icon name="download" className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Ekspor buku.txt</span>
+                  </button>
+
+                  <button
+                    onClick={() => setDarkMode(!darkMode)}
+                    title="Ganti Tema"
+                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition"
+                  >
+                    <Icon name={darkMode ? "sun" : "moon"} className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <main className="flex-1 px-4 sm:px-8 py-6">
+              <div className="max-w-6xl mx-auto space-y-6">
+                {/* Toast Notification */}
+                {toast && (
+                  <div
+                    className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between shadow-sm animate-fade-up ${
+                      toast.type === "error"
+                        ? "bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200"
+                        : "bg-emerald-50 dark:bg-emerald-950/80 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                    }`}
+                  >
+                    <span>{toast.msg}</span>
+                    <button onClick={() => setToast(null)} className="opacity-60 hover:opacity-100">
+                      <Icon name="x" className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                <StatsSection katalog={katalog} />
+
+                {activeTab === "katalog" && (
+                  <KatalogTab
+                    katalog={katalog}
+                    riwayat={riwayat}
+                    onQuickPinjam={(kode) => {
+                      setPreselectedKode(kode);
+                      setActiveTab("pinjam");
+                    }}
+                    onQuickInspect={(kode) => {
+                      setInspectedKode(kode);
+                      setActiveTab("pointer");
+                    }}
+                  />
+                )}
+
+                {activeTab === "tambah" && <TambahBukuTab onTambahBuku={handleTambahBuku} />}
+
+                {activeTab === "pinjam" && (
+                  <PinjamBukuTab
+                    katalog={katalog}
+                    preselectedKode={preselectedKode}
+                    onPinjamBuku={handlePinjamBuku}
+                  />
+                )}
+
+                {activeTab === "kembali" && (
+                  <KembaliBukuTab katalog={katalog} onKembaliBuku={handleKembaliBuku} />
+                )}
+
+                {activeTab === "pointer" && (
+                  <PointerTab katalog={katalog} inspectedKode={inspectedKode} />
+                )}
+
+                {activeTab === "tim" && (
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-6 animate-fade-up">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">
+                      Tim Pengembang Final Project — Kelompok 3
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+                      Integrasi Backend C++17 (<code className="font-mono">bookase.cpp</code>) &amp; Frontend React 18
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {ANGGOTA_KELOMPOK.map((m) => (
+                        <div
+                          key={m.nim}
+                          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700"
+                        >
+                          <div className="font-mono text-xs text-emerald-600 dark:text-emerald-400 font-bold">
+                            {m.nim}
+                          </div>
+                          <div className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                            {m.nama}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            {m.modul}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+6
+BK01 Algoritma_Pemrograman Pemrograman 5
+BK02 Struktur_Data_CPP Pemrograman 3
+BK03 Laskar_Pelangi Novel 4
+BK04 Basis_Data_Modern Teknologi 0
+BK05 Kalkulus_Dasar Sains 2
+BK06 Clean_Code Pemrograman 6
